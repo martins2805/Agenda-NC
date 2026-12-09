@@ -160,7 +160,7 @@ export const TOOL_DECLARATIONS = [
   },
 ];
 
-const include = { propostas: true, checklist: true, links: true, anexos: true };
+const include = { prazos: true, propostas: true, checklist: true, links: true, anexos: true };
 
 const CONFIRMATION_WINDOW_MS = 15 * 60 * 1000;
 
@@ -244,6 +244,11 @@ async function criarAtividade(userId: string, args: Record<string, unknown>) {
       assunto: typeof args.assunto === "string" ? args.assunto : "",
       contato: typeof args.contato === "string" ? args.contato : "",
       prazo: typeof args.prazo === "string" && args.prazo ? new Date(args.prazo) : null,
+      // D22: a view prazo_unificado lê de AtividadePrazo.
+      prazos:
+        typeof args.prazo === "string" && args.prazo
+          ? { create: [{ id: crypto.randomUUID(), modalidade: "Entrega", inicio: new Date(args.prazo), comHora: args.prazo.length > 10 }] }
+          : undefined,
       descricao: typeof args.descricao === "string" ? args.descricao : "",
       status: statusToDb((args.status as StatusConclusao) ?? "Pendente"),
       prioridade: prioridadeToDb((args.prioridade as Prioridade) ?? "Médio"),
@@ -274,7 +279,16 @@ async function atualizarAtividade(userId: string, args: Record<string, unknown>)
   }
   if (args.assunto !== undefined) data.assunto = String(args.assunto);
   if (args.contato !== undefined) data.contato = String(args.contato);
-  if (args.prazo !== undefined) data.prazo = args.prazo ? new Date(String(args.prazo)) : null;
+  if (args.prazo !== undefined) {
+    data.prazo = args.prazo ? new Date(String(args.prazo)) : null;
+    // D22: mantém AtividadePrazo (fonte da view) em sincronia — substitui só os prazos de entrega.
+    data.prazos = {
+      deleteMany: { modalidade: "Entrega" },
+      ...(args.prazo
+        ? { create: [{ id: crypto.randomUUID(), modalidade: "Entrega", inicio: new Date(String(args.prazo)), comHora: String(args.prazo).length > 10 }] }
+        : {}),
+    };
+  }
   if (args.descricao !== undefined) data.descricao = String(args.descricao);
   if (args.status !== undefined) data.status = statusToDb(args.status as StatusConclusao);
   if (args.prioridade !== undefined) data.prioridade = prioridadeToDb(args.prioridade as Prioridade);

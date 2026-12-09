@@ -156,3 +156,17 @@ Preenchida a partir do código já existente no repositório (não é uma escolh
 **Atenção herdada da S1:** `ChecklistGeralItem.status` é fisicamente uma coluna enum `StatusConclusao` no banco, embora `schema.prisma` a declare como `String` — foi a causa da primeira queda de produção da S1. Qualquer código restaurado que leia esse campo precisa considerar isso.
 **Bloqueia:** o passo 6 do plano do PROMPT 3.
 **Status:** FECHADA (2026-08-18, confirmada pelo usuário no chat). **Execução ainda não iniciada.**
+
+## D21 — PROMPT 4 (GESTÃO ATIVIDADES - IA): decisões tomadas pelo agente
+**Lacunas/ambiguidades do documento, resolvidas pelo agente por delegação expressa do usuário (2026-12-09: "pode tomar você mesmo as decisões da forma que fique melhor para o projeto"):**
+- **Grupo/Área = "Organização/Área".** O documento usa os dois nomes para o mesmo conceito. Vira catálogo (`LookupKind.grupoArea`, soft delete como os demais), multi-seleção por atividade, logo após Empresa. Rótulo único na interface: "Grupo/Área".
+- **Calendário:** três visões — mês, semana e dia (o texto alterna entre "mês e dia" e "mensal e semanal").
+- **Proposta com prazo "Reunião":** o trecho do documento está truncado; adota-se que a proposta herda os dados da reunião da atividade (data/hora, Sugestão/Confirmado, assunto) e aparece com a etiqueta "Reunião".
+- **Modelo "Pendência" de Execução:** modelo de execução pré-nomeado com os campos Empresa e Tipo de atividade já presentes; segue as demais regras de Execução. Trecho ambíguo — ajustar se o usuário esclarecer.
+- **Ordem:** Etapa 1 (Grupo/Área, prazos múltiplos, status), 2 calendário, 3 filtros/ordenação, 4 cadastro, 5 histórico, 6 execuções, 7 dashboard, 8 configurações/mobile.
+**Status:** FECHADA (2026-12-09)
+
+## D22 — Prazos múltiplos por atividade (tabela `AtividadePrazo`)
+**Lacuna:** o modelo atual guarda uma única modalidade de prazo em colunas de `Atividade`; o PROMPT 4 pede N prazos, de qualquer modalidade, sem limite.
+**Decisão:** nova tabela `AtividadePrazo` (modalidade, início, fim, `comHora`, recorrência, datas específicas, reabertura). `prazo_unificado` passa a ler dela. As colunas antigas de `Atividade` **permanecem** (sem migration destrutiva) e viram derivadas: `prazo` = menor data entre os prazos, mantida pelo servidor a cada gravação, para não quebrar ordenação, filtros e dashboard. Backfill converte o prazo único existente em uma linha. Horário é opcional (`comHora`). Reabertura: ao concluir, se o prazo tem reabertura (em N dias ou em data), a atividade volta a "Pendente" ao chegar a data e ganha a marca `reabertoEm`; o calendário/dashboard mostram a etiqueta "Reaberto".
+**Status:** FECHADA (2026-12-09)

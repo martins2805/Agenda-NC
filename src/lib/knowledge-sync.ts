@@ -7,6 +7,7 @@ import type {
   ChecklistItem as DbChecklistItem,
   Link as DbLink,
   Anexo as DbAnexo,
+  AtividadePrazo as DbPrazo,
   Registro as DbRegistro,
   RegistroTab as DbRegistroTab,
   Planilha as DbPlanilha,
@@ -69,6 +70,7 @@ function stripHtml(html: string): string {
 }
 
 type FullDbAtividade = DbAtividade & {
+  prazos: DbPrazo[];
   propostas: DbProposta[];
   checklist: DbChecklistItem[];
   links: DbLink[];

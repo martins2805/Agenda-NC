@@ -32,6 +32,7 @@ interface LookupState {
   categoriaPlanilha: LookupItem[];
   tipoAtividadeGeral: LookupItem[];
   setorInterno: LookupItem[];
+  grupoArea: LookupItem[];
 }
 
 const EMPTY_LOOKUPS: LookupState = {
@@ -45,6 +46,7 @@ const EMPTY_LOOKUPS: LookupState = {
   categoriaPlanilha: [],
   tipoAtividadeGeral: [],
   setorInterno: [],
+  grupoArea: [],
 };
 
 // A write that hasn't been confirmed by the server yet. load() re-applies

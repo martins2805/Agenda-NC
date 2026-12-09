@@ -40,6 +40,8 @@ const STATUS_TOKEN: Record<string, string> = {
   Pendente: "status-pendente",
   "Aguardando retorno interno": "status-outro",
   "Aguardando retorno cliente": "status-outro",
+  "Em andamento": "status-em-andamento",
+  Recorrente: "status-outro",
 };
 
 const PRIORIDADE_TOKEN: Record<string, string> = {

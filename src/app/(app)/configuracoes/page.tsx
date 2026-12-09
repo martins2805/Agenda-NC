@@ -36,6 +36,7 @@ const KIND_LABELS: Record<LookupKind, string> = {
   categoriaPlanilha: "Categorias de planilha",
   tipoAtividadeGeral: "Tipos de execução",
   setorInterno: "Setores internos",
+  grupoArea: "Grupos / Áreas",
 };
 
 // Restrito aos catálogos usados por Atividades na S15 (D17) — categoriaRegistro,
@@ -44,6 +45,7 @@ const KIND_LABELS: Record<LookupKind, string> = {
 // só saíram desta tela de catálogos.
 const KIND_ORDER: LookupKind[] = [
   "empresa",
+  "grupoArea",
   "unidade",
   "tipoAtividade",
   "servicoProduto",

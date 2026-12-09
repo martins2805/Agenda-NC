@@ -8,7 +8,8 @@ export type LookupKind =
   | "categoriaRegistro"
   | "categoriaPlanilha"
   | "tipoAtividadeGeral"
-  | "setorInterno";
+  | "setorInterno"
+  | "grupoArea";
 
 // Nome de um token de cor da paleta base (--base-1..4), nunca um hex livre —
 // mantém o catálogo dentro da Regra 02 (zero valor visual hardcoded).
@@ -28,12 +29,16 @@ export type StatusConclusao =
   | "Concluído"
   | "Pendente"
   | "Aguardando retorno interno"
-  | "Aguardando retorno cliente";
+  | "Aguardando retorno cliente"
+  | "Em andamento"
+  | "Recorrente";
 
 export const STATUS_OPTIONS: StatusConclusao[] = [
   "Pendente",
   "Aguardando retorno interno",
   "Aguardando retorno cliente",
+  "Em andamento",
+  "Recorrente",
   "Concluído",
 ];
 
@@ -175,10 +180,29 @@ export interface HistoricoEntry {
   createdAt: string; // ISO datetime
 }
 
+// D22: um prazo da atividade (N por atividade, qualquer modalidade).
+export interface PrazoAtividade {
+  id: string;
+  modalidade: ModalidadePrazo;
+  inicio: string | null; // "YYYY-MM-DD" ou "YYYY-MM-DDTHH:mm" quando comHora
+  fim: string | null; // fim da janela
+  comHora: boolean;
+  recorrenciaFreq: RecorrenciaFrequencia | null;
+  recorrenciaCada: number | null;
+  recorrenciaAte: string | null;
+  datasEspecificas: string[]; // recorrência por datas avulsas
+  reabrirModo: "dias" | "data" | null;
+  reabrirDias: number | null;
+  reabrirEm: string | null;
+}
+
 export interface Atividade {
   id: string;
   empresaId: string | null;
+  grupoAreaIds: string[];
   unidadeIds: string[];
+  prazos: PrazoAtividade[];
+  reabertoEm: string | null;
   assunto: string;
   tipoAtividadeIds: string[];
   emailConteudo: string;

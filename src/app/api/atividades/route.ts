@@ -1,11 +1,43 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { atividadeFromDb, statusToDb, prioridadeToDb, prazoFieldsToDb } from "@/lib/atividade-mapper";
+import { atividadeFromDb, statusToDb, prioridadeToDb, prazosToDb } from "@/lib/atividade-mapper";
 import { syncKnowledgeChunk, serializeAtividade } from "@/lib/knowledge-sync";
 import type { Atividade } from "@/lib/types";
 
-const include = { propostas: true, checklist: true, links: true, anexos: true };
+const include = { prazos: true, propostas: true, checklist: true, links: true, anexos: true };
+
+// D22: atividade concluída cujo prazo tem "reabertura" volta a Pendente quando
+// a data chega, com a marca reabertoEm (o calendário/dashboard mostram "Reaberto").
+async function reabrirVencidas(userId: string) {
+  const agora = new Date();
+  const concluidas = await prisma.atividade.findMany({
+    where: {
+      userId,
+      deletedAt: null,
+      status: "Concluido",
+      prazos: { some: { reabrirModo: { not: null } } },
+    },
+    select: { id: true, concluidoEm: true, prazos: { select: { reabrirModo: true, reabrirDias: true, reabrirEm: true } } },
+  });
+  for (const a of concluidas) {
+    const datas = a.prazos
+      .map((p) =>
+        p.reabrirModo === "data"
+          ? p.reabrirEm
+          : p.reabrirModo === "dias" && a.concluidoEm
+            ? new Date(a.concluidoEm.getTime() + (p.reabrirDias ?? 0) * 86_400_000)
+            : null
+      )
+      .filter((d): d is Date => !!d && d <= agora)
+      .sort((x, y) => x.getTime() - y.getTime());
+    if (datas.length === 0) continue;
+    await prisma.atividade.update({
+      where: { id: a.id },
+      data: { status: "Pendente", concluidoEm: null, reabertoEm: datas[0] },
+    });
+  }
+}
 
 export async function GET(request: Request) {
   const session = await auth();
@@ -13,6 +45,8 @@ export async function GET(request: Request) {
   const userId = session.user.id;
 
   const trash = new URL(request.url).searchParams.get("trash") === "1";
+
+  if (!trash) await reabrirVencidas(userId);
 
   const atividades = await prisma.atividade.findMany({
     where: { userId, deletedAt: trash ? { not: null } : null },
@@ -28,19 +62,22 @@ export async function POST(request: Request) {
   const userId = session.user.id;
 
   const body = (await request.json()) as Atividade;
+  const { rows: prazoRows, legado } = prazosToDb(body);
 
   const created = await prisma.atividade.create({
     data: {
       id: body.id,
       userId,
       empresaId: body.empresaId,
+      grupoAreaIds: body.grupoAreaIds ?? [],
       unidadeIds: body.unidadeIds,
       assunto: body.assunto,
       tipoAtividadeIds: body.tipoAtividadeIds,
       emailConteudo: body.emailConteudo,
       oportunidadeTexto: body.oportunidadeTexto,
       contato: body.contato,
-      ...prazoFieldsToDb(body),
+      ...legado,
+      prazos: { create: prazoRows },
       descricao: body.descricao,
       alinhamentos: body.alinhamentos,
       status: statusToDb(body.status),

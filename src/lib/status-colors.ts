@@ -8,6 +8,8 @@ export const STATUS_STYLES: Record<StatusConclusao, string> = {
   Pendente: "bg-[var(--status-pendente)] text-white",
   "Aguardando retorno interno": "bg-[var(--status-outro)] text-white",
   "Aguardando retorno cliente": "bg-[var(--status-outro)] text-white",
+  "Em andamento": "bg-[var(--status-em-andamento)] text-white",
+  Recorrente: "bg-[var(--status-outro)] text-white",
 };
 
 export const PRIORIDADE_STYLES: Record<Prioridade, string> = {

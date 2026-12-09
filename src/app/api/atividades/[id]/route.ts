@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { atividadeFromDb, statusToDb, prioridadeToDb, prazoFieldsToDb } from "@/lib/atividade-mapper";
+import { atividadeFromDb, statusToDb, prioridadeToDb, prazosToDb } from "@/lib/atividade-mapper";
 import {
   syncKnowledgeChunk,
   deleteKnowledgeChunk,
@@ -10,7 +10,7 @@ import {
 import type { Atividade, HistoricoEntry } from "@/lib/types";
 import { deleteVinculosDe } from "@/lib/vinculos";
 
-const include = { propostas: true, checklist: true, links: true, anexos: true };
+const include = { prazos: true, propostas: true, checklist: true, links: true, anexos: true };
 
 export async function PATCH(
   request: Request,
@@ -26,6 +26,7 @@ export async function PATCH(
   if (!owned) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
   const body = (await request.json()) as Atividade;
+  const { rows: prazoRows, legado } = prazosToDb(body);
 
   // Data de conclusão é derivada no servidor, nunca confiada ao cliente:
   // entra em Concluído -> carimba agora (a menos que já estivesse concluída,
@@ -54,6 +55,7 @@ export async function PATCH(
   }
 
   const updated = await prisma.$transaction(async (tx) => {
+    await tx.atividadePrazo.deleteMany({ where: { atividadeId: id } });
     await tx.proposta.deleteMany({ where: { atividadeId: id } });
     await tx.checklistItem.deleteMany({ where: { atividadeId: id } });
     await tx.link.deleteMany({ where: { atividadeId: id } });
@@ -73,13 +75,17 @@ export async function PATCH(
       where: { id },
       data: {
         empresaId: body.empresaId,
+        grupoAreaIds: body.grupoAreaIds ?? [],
         unidadeIds: body.unidadeIds,
         assunto: body.assunto,
         tipoAtividadeIds: body.tipoAtividadeIds,
         emailConteudo: body.emailConteudo,
         oportunidadeTexto: body.oportunidadeTexto,
         contato: body.contato,
-        ...prazoFieldsToDb(body),
+        ...legado,
+        // Concluir de novo cancela a marca de reabertura anterior (D22).
+        reabertoEm: willBeConcluida ? null : owned.reabertoEm,
+        prazos: { create: prazoRows },
         descricao: body.descricao,
         alinhamentos: body.alinhamentos,
         status: statusToDb(body.status),

@@ -41,22 +41,9 @@ import {
   makeChecklistItemId,
 } from "@/lib/app-data-context";
 import { applyChecklistTemplate } from "@/lib/checklist-templates";
-import {
-  PRIORIDADE_OPTIONS,
-  STATUS_OPTIONS,
-  MODALIDADE_PRAZO_OPTIONS,
-  MODALIDADE_PRAZO_LABELS,
-  RECORRENCIA_FREQ_OPTIONS,
-  RECORRENCIA_FREQ_LABELS,
-  recorrenciaLabel,
-} from "@/lib/types";
-import { formatLocalDateTime } from "@/lib/calculations";
-import type {
-  Atividade,
-  HistoricoEntry,
-  ModalidadePrazo,
-  RecorrenciaFrequencia,
-} from "@/lib/types";
+import { PRIORIDADE_OPTIONS, STATUS_OPTIONS } from "@/lib/types";
+import { PrazosEditor } from "@/components/atividades/prazos-editor";
+import type { Atividade, HistoricoEntry } from "@/lib/types";
 
 function findTipoByName(items: { id: string; name: string }[], name: string) {
   return items.find((i) => i.name.toLowerCase() === name.toLowerCase());
@@ -66,7 +53,10 @@ function emptyAtividade(): Atividade {
   return {
     id: makeAtividadeId(),
     empresaId: null,
+    grupoAreaIds: [],
     unidadeIds: [],
+    prazos: [],
+    reabertoEm: null,
     assunto: "",
     tipoAtividadeIds: [],
     emailConteudo: "",
@@ -201,7 +191,8 @@ export function ActivityForm({ open, onOpenChange, editing, onCreated }: Activit
           </SheetDescription>
         </SheetHeader>
 
-        <div className="mx-auto flex w-full max-w-2xl flex-col gap-5 px-4 pb-4">
+        <div className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-4 pb-4">
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
           <ManagedSelect
             label="Empresa"
             items={lookups.empresa}
@@ -225,6 +216,16 @@ export function ActivityForm({ open, onOpenChange, editing, onCreated }: Activit
           />
 
           <ManagedMultiSelect
+            label="Grupo/Área"
+            items={lookups.grupoArea}
+            value={draft.grupoAreaIds}
+            onChange={(ids) => patch({ grupoAreaIds: ids })}
+            onCreate={(name) => addLookupItem("grupoArea", name)}
+            onRename={(id, name) => renameLookupItem("grupoArea", id, name)}
+            onDeactivate={(id) => deactivateLookupItem("grupoArea", id)}
+          />
+
+          <ManagedMultiSelect
             label="Unidade"
             items={lookups.unidade.filter(
               (u) => !u.empresaId || u.empresaId === draft.empresaId
@@ -235,6 +236,7 @@ export function ActivityForm({ open, onOpenChange, editing, onCreated }: Activit
             onRename={(id, name) => renameLookupItem("unidade", id, name)}
             onDeactivate={(id) => deactivateLookupItem("unidade", id)}
           />
+          </div>
 
           <ManagedMultiSelect
             label="Tipo de atividade"
@@ -319,135 +321,7 @@ export function ActivityForm({ open, onOpenChange, editing, onCreated }: Activit
             />
           </div>
 
-          {/* PROMPT 3 (4.1): modalidade explícita de prazo. Antes, a janela de
-              execução só aparecia quando o tipo de atividade se chamava
-              "Agendamento" — agora é uma escolha do usuário, independente do
-              tipo. Continua sem campo obrigatório (D4). */}
-          <div className="flex flex-col gap-3">
-            <div className="flex flex-col gap-1.5">
-              <Label>Tipo de prazo</Label>
-              <Select
-                value={draft.modalidadePrazo}
-                onValueChange={(v) => patch({ modalidadePrazo: v as ModalidadePrazo })}
-              >
-                <SelectTrigger className="w-full">
-                  <SelectValue placeholder="Selecionar tipo de prazo" />
-                </SelectTrigger>
-                <SelectContent>
-                  {MODALIDADE_PRAZO_OPTIONS.map((m) => (
-                    <SelectItem key={m} value={m}>
-                      {MODALIDADE_PRAZO_LABELS[m]}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            {draft.modalidadePrazo === "Janela" ? (
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div className="flex flex-col gap-1.5">
-                  <Label>Início da janela</Label>
-                  <Input
-                    type="datetime-local"
-                    value={draft.prazo ?? ""}
-                    onChange={(e) =>
-                      patch({
-                        prazo: e.target.value || null,
-                        prazoFim: e.target.value ? draft.prazoFim : null,
-                      })
-                    }
-                  />
-                </div>
-                <div className="flex flex-col gap-1.5">
-                  <Label>Fim da janela</Label>
-                  <Input
-                    type="datetime-local"
-                    min={draft.prazo ?? undefined}
-                    value={draft.prazoFim ?? ""}
-                    disabled={!draft.prazo}
-                    onChange={(e) => patch({ prazoFim: e.target.value || null })}
-                  />
-                </div>
-              </div>
-            ) : draft.modalidadePrazo === "Recorrente" ? (
-              <div className="flex flex-col gap-3">
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <div className="flex flex-col gap-1.5">
-                    <Label>Primeira ocorrência</Label>
-                    <Input
-                      type="datetime-local"
-                      value={draft.prazo ?? ""}
-                      onChange={(e) => patch({ prazo: e.target.value || null })}
-                    />
-                  </div>
-                  <div className="flex flex-col gap-1.5">
-                    <Label>Repetir até (opcional)</Label>
-                    <Input
-                      type="datetime-local"
-                      min={draft.prazo ?? undefined}
-                      value={draft.recorrenciaAte ?? ""}
-                      onChange={(e) => patch({ recorrenciaAte: e.target.value || null })}
-                    />
-                  </div>
-                </div>
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <div className="flex flex-col gap-1.5">
-                    <Label>A cada</Label>
-                    <Input
-                      type="number"
-                      min={1}
-                      value={draft.recorrenciaCada ?? 1}
-                      onChange={(e) =>
-                        patch({ recorrenciaCada: Math.max(Number(e.target.value) || 1, 1) })
-                      }
-                    />
-                  </div>
-                  <div className="flex flex-col gap-1.5">
-                    <Label>Periodicidade</Label>
-                    <Select
-                      value={draft.recorrenciaFreq ?? ""}
-                      onValueChange={(v) =>
-                        patch({ recorrenciaFreq: v as RecorrenciaFrequencia })
-                      }
-                    >
-                      <SelectTrigger className="w-full">
-                        <SelectValue placeholder="Selecionar periodicidade" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {RECORRENCIA_FREQ_OPTIONS.map((f) => (
-                          <SelectItem key={f} value={f}>
-                            {
-                              RECORRENCIA_FREQ_LABELS[f][
-                                (draft.recorrenciaCada ?? 1) === 1 ? "singular" : "plural"
-                              ]
-                            }
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                </div>
-                {draft.recorrenciaFreq && (
-                  <p className="text-xs text-muted-foreground">
-                    {recorrenciaLabel(draft.recorrenciaFreq, draft.recorrenciaCada)}
-                    {draft.recorrenciaAte
-                      ? `, até ${formatLocalDateTime(draft.recorrenciaAte)}`
-                      : ", sem data de término (ocorrências geradas por 2 anos)"}
-                    .
-                  </p>
-                )}
-              </div>
-            ) : (
-              <div className="flex flex-col gap-1.5">
-                <Label>Prazo</Label>
-                <Input
-                  type="datetime-local"
-                  value={draft.prazo ?? ""}
-                  onChange={(e) => patch({ prazo: e.target.value || null })}
-                />
-              </div>
-            )}
-          </div>
+          <PrazosEditor prazos={draft.prazos} onChange={(prazos) => patch({ prazos })} />
 
           <div className="flex flex-col gap-1.5">
             <Label>Descrição da atividade</Label>

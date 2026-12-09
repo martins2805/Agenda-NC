@@ -15,6 +15,7 @@ const VALID_KINDS: LookupKind[] = [
   "categoriaPlanilha",
   "tipoAtividadeGeral",
   "setorInterno",
+  "grupoArea",
 ];
 
 export async function GET() {

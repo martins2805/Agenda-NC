@@ -21,6 +21,7 @@ enum LookupKind {
   categoriaPlanilha
   tipoAtividadeGeral
   setorInterno
+  grupoArea
 }
 
 enum StatusConclusao {
@@ -28,6 +29,8 @@ enum StatusConclusao {
   AguardandoRetornoInterno
   AguardandoRetornoCliente
   Concluido
+  EmAndamento
+  Recorrente
 }
 
 enum Prioridade {
@@ -92,6 +95,7 @@ model Atividade {
   user              User             @relation(fields: [userId], references: [id], onDelete: Cascade)
   empresaId         String?
   unidadeIds        String[]
+  grupoAreaIds      String[]
   assunto           String           @default("")
   tipoAtividadeIds  String[]
   emailConteudo     String           @default("")
@@ -113,10 +117,12 @@ model Atividade {
   createdAt         DateTime         @default(now())
   updatedAt         DateTime         @updatedAt
   deletedAt         DateTime?
+  reabertoEm        DateTime?        // D22: carimbo da reabertura automática
   concluidoEm       DateTime?        // setado pelo servidor ao entrar em status=Concluído, limpo ao sair
   /// coluna gerada (tsvector) criada via SQL raw na migration; Unsupported = Prisma não gerencia
   busca             Unsupported("tsvector")?
 
+  prazos    AtividadePrazo[]
   propostas Proposta[]
   checklist ChecklistItem[]
   links     Link[]
@@ -129,6 +135,27 @@ model Atividade {
   @@index([userId, status])
   @@index([userId, prioridade])
   @@index([userId, prazo])
+}
+
+// D22: prazos da atividade (N por atividade, qualquer modalidade).
+model AtividadePrazo {
+  id                String                 @id @default(cuid())
+  atividadeId       String
+  atividade         Atividade              @relation(fields: [atividadeId], references: [id], onDelete: Cascade)
+  modalidade        ModalidadePrazo        @default(Entrega)
+  inicio            DateTime?
+  fim               DateTime?
+  comHora           Boolean                @default(false)
+  recorrenciaFreq   RecorrenciaFrequencia?
+  recorrenciaCada   Int?
+  recorrenciaAte    DateTime?
+  datasEspecificas  DateTime[]
+  reabrirModo       String?                // "dias" | "data"
+  reabrirDias       Int?
+  reabrirEm         DateTime?
+  ordem             Int                    @default(0)
+
+  @@index([atividadeId])
 }
 
 // Lista de links de uma atividade (quantidade ilimitada, spec 5.12). Mesmo

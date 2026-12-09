@@ -6,6 +6,7 @@ import type {
   ChecklistGeralItem as DbChecklistGeralItem,
   Link as DbLink,
   Anexo as DbAnexo,
+  AtividadePrazo as DbPrazo,
   Historico as DbHistorico,
   StatusConclusao as DbStatus,
   Prioridade as DbPrioridade,
@@ -18,6 +19,7 @@ import type {
   ChecklistItem,
   Link,
   Anexo,
+  PrazoAtividade,
   HistoricoEntry,
   StatusConclusao,
   Prioridade,
@@ -28,6 +30,8 @@ const STATUS_TO_DB: Record<StatusConclusao, DbStatus> = {
   "Aguardando retorno interno": "AguardandoRetornoInterno",
   "Aguardando retorno cliente": "AguardandoRetornoCliente",
   Concluído: "Concluido",
+  "Em andamento": "EmAndamento",
+  Recorrente: "Recorrente",
 };
 
 // Exportados para tradução do valor cru do enum quando ele vem de fora do
@@ -38,6 +42,8 @@ export const STATUS_FROM_DB: Record<DbStatus, StatusConclusao> = {
   AguardandoRetornoInterno: "Aguardando retorno interno",
   AguardandoRetornoCliente: "Aguardando retorno cliente",
   Concluido: "Concluído",
+  EmAndamento: "Em andamento",
+  Recorrente: "Recorrente",
 };
 
 const PRIORIDADE_TO_DB: Record<Prioridade, DbPrioridade> = {
@@ -75,50 +81,8 @@ export function prioridadeToDb(prioridade: Prioridade): DbPrioridade {
   return PRIORIDADE_TO_DB[prioridade];
 }
 
-// PROMPT 3 (4.1): normaliza os campos de prazo conforme a modalidade escolhida,
-// para não persistir resíduo de outra modalidade (uma janela cujo fim ficou
-// gravado depois de virar prazo de entrega apareceria na view como se ainda
-// fosse janela). Usado por POST e PUT de /api/atividades, para os dois
-// caminhos gravarem a mesma coisa.
-export function prazoFieldsToDb(a: Atividade) {
-  const inicio = a.prazo ? new Date(a.prazo) : null;
-  const modalidade = a.modalidadePrazo ?? "Entrega";
-
-  if (modalidade === "Janela") {
-    return {
-      modalidadePrazo: "Janela" as const,
-      prazo: inicio,
-      prazoFim: a.prazoFim ? new Date(a.prazoFim) : null,
-      recorrenciaFreq: null,
-      recorrenciaCada: null,
-      recorrenciaAte: null,
-    };
-  }
-
-  if (modalidade === "Recorrente") {
-    return {
-      modalidadePrazo: "Recorrente" as const,
-      prazo: inicio,
-      prazoFim: null,
-      recorrenciaFreq: a.recorrenciaFreq ?? null,
-      // A view usa GREATEST(...,1); guardamos já saneado para o valor exibido
-      // no formulário bater com o que gera as ocorrências.
-      recorrenciaCada: a.recorrenciaFreq ? Math.max(a.recorrenciaCada ?? 1, 1) : null,
-      recorrenciaAte: a.recorrenciaAte ? new Date(a.recorrenciaAte) : null,
-    };
-  }
-
-  return {
-    modalidadePrazo: "Entrega" as const,
-    prazo: inicio,
-    prazoFim: null,
-    recorrenciaFreq: null,
-    recorrenciaCada: null,
-    recorrenciaAte: null,
-  };
-}
-
 type FullDbAtividade = DbAtividade & {
+  prazos: DbPrazo[];
   propostas: DbProposta[];
   checklist: DbChecklistItem[];
   links: DbLink[];
@@ -129,7 +93,10 @@ export function atividadeFromDb(a: FullDbAtividade): Atividade {
   return {
     id: a.id,
     empresaId: a.empresaId,
+    grupoAreaIds: a.grupoAreaIds,
     unidadeIds: a.unidadeIds,
+    prazos: a.prazos.sort((x, y) => x.ordem - y.ordem).map(prazoFromDb),
+    reabertoEm: a.reabertoEm ? a.reabertoEm.toISOString() : null,
     assunto: a.assunto,
     tipoAtividadeIds: a.tipoAtividadeIds,
     emailConteudo: a.emailConteudo,
@@ -156,6 +123,71 @@ export function atividadeFromDb(a: FullDbAtividade): Atividade {
       .map(checklistItemFromDb),
     links: a.links.sort((x, y) => x.ordem - y.ordem).map(linkFromDb),
     anexos: a.anexos.map(anexoFromDb),
+  };
+}
+
+// Horário é opcional (D22): sem comHora o valor é só a data.
+function dataParaCliente(d: Date | null, comHora: boolean): string | null {
+  if (!d) return null;
+  const s = toLocalDateTimeString(d);
+  return comHora ? s : s.slice(0, 10);
+}
+
+function prazoFromDb(p: DbPrazo): PrazoAtividade {
+  return {
+    id: p.id,
+    modalidade: p.modalidade,
+    inicio: dataParaCliente(p.inicio, p.comHora),
+    fim: dataParaCliente(p.fim, p.comHora),
+    comHora: p.comHora,
+    recorrenciaFreq: p.recorrenciaFreq,
+    recorrenciaCada: p.recorrenciaCada,
+    recorrenciaAte: p.recorrenciaAte ? toLocalDateTimeString(p.recorrenciaAte).slice(0, 10) : null,
+    datasEspecificas: p.datasEspecificas.map((d) => dataParaCliente(d, p.comHora) as string),
+    reabrirModo: p.reabrirModo === "dias" || p.reabrirModo === "data" ? p.reabrirModo : null,
+    reabrirDias: p.reabrirDias,
+    reabrirEm: p.reabrirEm ? toLocalDateTimeString(p.reabrirEm).slice(0, 10) : null,
+  };
+}
+
+// D22: linhas de AtividadePrazo a gravar + colunas legadas derivadas (prazo =
+// menor data), para ordenação/filtros/dashboard continuarem funcionando.
+export function prazosToDb(a: Atividade) {
+  const lista = (a.prazos ?? []).filter(
+    (p) => p.inicio || p.datasEspecificas.length > 0
+  );
+  const rows = lista.map((p, ordem) => ({
+    id: p.id,
+    modalidade: p.modalidade,
+    inicio: p.inicio ? new Date(p.inicio) : null,
+    fim: p.modalidade === "Janela" && p.fim ? new Date(p.fim) : null,
+    comHora: p.comHora,
+    recorrenciaFreq: p.modalidade === "Recorrente" ? p.recorrenciaFreq : null,
+    recorrenciaCada:
+      p.modalidade === "Recorrente" && p.recorrenciaFreq ? Math.max(p.recorrenciaCada ?? 1, 1) : null,
+    recorrenciaAte: p.modalidade === "Recorrente" && p.recorrenciaAte ? new Date(p.recorrenciaAte) : null,
+    datasEspecificas:
+      p.modalidade === "Recorrente" ? p.datasEspecificas.filter(Boolean).map((d) => new Date(d)) : [],
+    reabrirModo: p.reabrirModo,
+    reabrirDias: p.reabrirModo === "dias" ? Math.max(p.reabrirDias ?? 1, 1) : null,
+    reabrirEm: p.reabrirModo === "data" && p.reabrirEm ? new Date(p.reabrirEm) : null,
+    ordem,
+  }));
+  const datas = rows
+    .flatMap((r) => [r.inicio, ...r.datasEspecificas])
+    .filter((d): d is Date => !!d)
+    .sort((x, y) => x.getTime() - y.getTime());
+  const primeiro = rows[0];
+  return {
+    rows,
+    legado: {
+      modalidadePrazo: primeiro?.modalidade ?? ("Entrega" as const),
+      prazo: datas[0] ?? null,
+      prazoFim: primeiro?.fim ?? null,
+      recorrenciaFreq: primeiro?.recorrenciaFreq ?? null,
+      recorrenciaCada: primeiro?.recorrenciaCada ?? null,
+      recorrenciaAte: primeiro?.recorrenciaAte ?? null,
+    },
   };
 }
 
